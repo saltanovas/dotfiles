@@ -2,7 +2,7 @@
 
 app="$HOME/Applications/mpv.app"
 bundleid="io.mpv"
-icon="$DOTFILES_ROOT/icns/mpv.png"
+icon="$DOTFILES_ROOT/icns/mpv.icns"
 plist="$app/Contents/Info.plist"
 pb="/usr/libexec/PlistBuddy"
 
@@ -53,7 +53,7 @@ compile() {
 
         on launchMPV(mpvArguments)
             set shellCommand to ¬
-                "/usr/bin/env PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin " & ¬
+                "/usr/bin/env PATH=\"$HOME/opt/homebrew/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin\" " & ¬
                 "mpv --terminal=no " & mpvArguments & ¬
                 " </dev/null >/dev/null 2>>/tmp/mpv-app-errors.log &"
 
@@ -103,7 +103,7 @@ associate() {
     done
 }
 
-checkdeps
-compile
-configure
-associate
+checkdeps || exit 1
+compile || exit 1
+configure || exit 1
+associate || exit 1
