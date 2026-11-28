@@ -48,6 +48,10 @@
                 "glob": true,
                 "path": ".local/share/tlrc/*"
             },
+            "~/.ssh": {
+                "glob": true,
+                "path": ".config/ssh/*"
+            },
             "~/.bash_profile": ".config/bash/.bash_profile",
             "~/.bashrc": ".config/bash/.bashrc",
             "~/.prettierrc.yaml": ".config/prettier/.prettierrc.yaml",
@@ -85,7 +89,7 @@
                 "path": ".config/raycast/*"
             },
             "~/.config/shell": ".config/shell",
-            "~/.config/ssh": ".config/ssh",
+            "~/.config/ssh": "~/.ssh",
             "~/.config/television/": {
                 "glob": true,
                 "path": ".config/television/*.toml"
