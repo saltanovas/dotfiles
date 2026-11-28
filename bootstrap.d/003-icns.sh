@@ -3,7 +3,6 @@
 typeset -A app_icons=(
     ["Alacritty.app"]="$DOTFILES_ROOT/icns/alacritty.icns"
     ["VLC.app"]="$DOTFILES_ROOT/icns/vlc.icns"
-    ["Copilot.app"]="$DOTFILES_ROOT/icns/copilot.icns"
 )
 # '!' returns keys, without it would return values
 for app in "${!app_icons[@]}"; do
@@ -19,8 +18,8 @@ for app in "${!app_icons[@]}"; do
     fileicon set "$appdir" "$icon" > /dev/null
 done
 
-xattr -w 'com.apple.icon.folder#S' '{"sym":"greaterthan"}' "$HOME/p"
-xattr -w 'com.apple.icon.folder#S' '{"sym":"briefcase.fill"}' "$HOME/w"
-xattr -w 'com.apple.icon.folder#S' '{"sym":"camera.viewfinder"}' "$HOME/s"
+xattr -w 'com.apple.icon.folder#S' '{"sym":"greaterthan"}' "$HOME/p" && setfile -a C "$HOME/p"
+xattr -w 'com.apple.icon.folder#S' '{"sym":"briefcase.fill"}' "$HOME/w" && setfile -a C "$HOME/w"
+xattr -w 'com.apple.icon.folder#S' '{"sym":"camera.viewfinder"}' "$HOME/s" && setfile -a C "$HOME/s"
 
 killall Dock
