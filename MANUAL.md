@@ -37,6 +37,7 @@ Since work setup runs without sudo privileges, install them through the official
 
 1. Microsoft Teams
 2. Microsoft Outlook
+3. Microsoft 365 Copilot
 
 ## Install PWAs
 
@@ -44,7 +45,6 @@ In work environments some apps are blocked, but PWAs are allowed.
 Use Safari PWAs, since I find them more resource efficient.
 
 1. [Spotify](https://open.spotify.com/)
-2. [M365 Copilot](https://m365.cloud.microsoft/chat/)
 
 ## Set keyboard brightness
 
