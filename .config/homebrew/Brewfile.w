@@ -8,9 +8,9 @@ cask "notion"
 cask "obsidian"
 
 cask "orbstack"
-cask "podman"
-cask "podman-desktop"
+brew "podman"
 brew "podman-compose"
+cask "podman-desktop"
 
 cask "datagrip"
 cask "dbeaver-community"
