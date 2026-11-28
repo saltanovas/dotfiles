@@ -110,8 +110,6 @@ vscode "dnicolson.binary-plist"
 vscode "wmanth.jar-viewer"
 # Live server for static & dynamic pages
 vscode "ritwickdey.liveserver"
-# GitHub Copilot inline coding suggestions
-vscode "github.copilot"
 # GitHub Copilot chat
 vscode "github.copilot-chat"
 # Color theme
