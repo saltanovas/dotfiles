@@ -9,13 +9,22 @@ export LESSHISTFILE="$XDG_STATE_HOME/less/history"
 export MANPAGER='sh -c "col -bx | bat -l man --theme \"ansi\""'
 
 # Homebrew
+if [ -x /opt/homebrew/bin/brew ]; then
+    export HOMEBREW_PREFIX="/opt/homebrew"
+elif [ -x "$HOME/opt/homebrew/bin/brew" ]; then
+    export HOMEBREW_PREFIX="$HOME/opt/homebrew"
+# Fresh system: choose the location bootstrap will install to
+elif id -Gn | grep -qwE 'admin|sudo|wheel'; then
+    export HOMEBREW_PREFIX="/opt/homebrew"
+else
+    export HOMEBREW_PREFIX="$HOME/opt/homebrew"
+fi
+export HOMEBREW_CELLAR="$HOMEBREW_PREFIX/Cellar"
+export HOMEBREW_REPOSITORY="$HOMEBREW_PREFIX"
 # Update once every 30 days
 export HOMEBREW_AUTO_UPDATE_SECS=2592000
 export HOMEBREW_BUNDLE_FILE="$XDG_CONFIG_HOME/homebrew/Brewfile"
-case "$(command -v brew 2>/dev/null)" in
-    "$HOME"/*)
-        export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications" ;;
-esac
+[[ $HOMEBREW_PREFIX == "$HOME"/* ]] && export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
 
 # Gum
 export GUM_CONFIRM_PROMPT_FOREGROUND="#AF87FF"

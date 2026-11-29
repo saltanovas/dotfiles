@@ -1,4 +1,4 @@
-. "$HOME/.config/shell/xdg.sh"
-. "$XDG_CONFIG_HOME/shell/path.sh"
-. "$XDG_CONFIG_HOME/shell/env.sh"
-. "$HOME/.bashrc"
+source "$HOME/.config/shell/xdg.sh"
+source "$XDG_CONFIG_HOME/shell/env.sh"
+source "$XDG_CONFIG_HOME/shell/path.sh"
+source "$HOME/.bashrc"

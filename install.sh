@@ -12,9 +12,9 @@ else
     git -C "$DOTFILES_ROOT" merge --quiet origin/HEAD || exit
 fi
 
-. "$DOTFILES_ROOT/.config/shell/xdg.sh"
-. "$DOTFILES_ROOT/.config/shell/env.sh"
-. "$DOTFILES_ROOT/.config/shell/path.sh"
+source "$DOTFILES_ROOT/.config/shell/xdg.sh"
+source "$DOTFILES_ROOT/.config/shell/env.sh"
+source "$DOTFILES_ROOT/.config/shell/path.sh"
 
 for script in bootstrap.d/*.sh; do
     ./"$script" || exit

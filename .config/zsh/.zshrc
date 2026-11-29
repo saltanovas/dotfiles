@@ -30,7 +30,7 @@ setopt HIST_VERIFY            # Don't execute immediately upon history expansion
 ZCOMPDUMP="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/.zcompdump"
 # Init zsh completion
 fpath=(
-    /opt/homebrew/share/zsh/site-functions
+    "$HOMEBREW_PREFIX/share/zsh/site-functions"
     /Applications/OrbStack.app/Contents/Resources/completions/zsh
     $fpath
 )
@@ -46,7 +46,7 @@ zstyle ':completion:*' menu no
 _comp_options+=(globdots)
 
 # Add fzf-based completion and previews
-source /opt/homebrew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh
+source "$HOMEBREW_PREFIX/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh"
 zstyle ':fzf-tab:complete:cd:*' fzf-preview "${aliases[ll]} -- \$realpath"
 zstyle ':fzf-tab:*' continuous-trigger enter
 # Ensure colors match by using FZF_DEFAULT_OPTS.
@@ -55,8 +55,8 @@ zstyle ":fzf-tab:*" use-ff-default-opts yes
 # Add inline suggestions
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
-source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-source /opt/homebrew/share/zsh-you-should-use/you-should-use.plugin.zsh
+source "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+source "$HOMEBREW_PREFIX/share/zsh-you-should-use/you-should-use.plugin.zsh"
 
 # Apply personal line-editor bindings
 bindkey -e
