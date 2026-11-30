@@ -17,7 +17,8 @@ mkbrewfile() {
             sort | \
             uniq -u \
             > "$HOMEBREW_BUNDLE_FILE"
-    else 
+    else
+        mkdir -p "$(dirname "$HOMEBREW_BUNDLE_FILE")"
         cp "$configpath/Brewfile.p" "$HOMEBREW_BUNDLE_FILE"
     fi
 }
