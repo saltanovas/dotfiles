@@ -3,10 +3,10 @@
 # Enable quit the Finder
 defaults write com.apple.finder QuitMenuItem -bool true
 
-# Enable instant spring loading for directories when hovering files over them
+# Disable instant spring loading for directories when hovering files over them
 # Note: this affects apps in Dock as well
-defaults write NSGlobalDomain com.apple.springing.enabled -bool true
-defaults write NSGlobalDomain com.apple.springing.delay -float 0.3
+defaults write NSGlobalDomain com.apple.springing.enabled -bool false
+defaults write NSGlobalDomain com.apple.springing.delay -float 0.0
 
 # ========================================
 # Bin
@@ -28,7 +28,7 @@ defaults write com.apple.finder FXRemoveOldTrashItems -bool true
 # Set Desktop as the default location for any new window
 # PfCm = Computer | PfVo = Volume | PfHm = $HOME | PfDe = Desktop | PfDo = Documents | PfAF = All My Files | PfLo = Any other path
 # The path for `PfLo` is set using `NewWindowTargetPath "file://<path>/"`
-defaults write com.apple.finder NewWindowTarget -string "PfDe"
+defaults write com.apple.finder NewWindowTarget -string "PfHm"
 
 # When performing a search, search the current folder by default
 # `SCcf` = current folder | `SCev` = this mac | `SCsp` = previous search scope
@@ -71,11 +71,6 @@ defaults write com.apple.finder _FXShowPosixPathInTitle -bool true
 defaults write NSGlobalDomain NSToolbarTitleViewRolloverDelay -float 0
 
 # ========== Sidebar ==========
-# Note: icon size on the sidebar is controlled globally inside appearance settings, see `NSTableViewDefaultSizeMode`
-defaults write com.apple.finder ShowSidebar -bool true
-defaults write com.apple.finder SidebarWidth -int 160
-# Tahoe 26+
-defaults write com.apple.finder SidebarWidth2 -int 160
 defaults write com.apple.finder ShowPathbar -bool true
 defaults write com.apple.finder ShowRecentTags -bool false
 

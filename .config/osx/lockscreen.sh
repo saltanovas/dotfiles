@@ -3,7 +3,8 @@
 # ========== Login window ==========
 defaults write com.apple.loginwindow UsesLargeDateTime -bool true
 defaults write com.apple.loginwindow ClockFontIdentifier -string soft
-defaults write com.apple.loginwindow ClockFontWeight -int 400
+# Default is 640
+defaults write com.apple.loginwindow ClockFontWeight -int 500
 defaults write NSGlobalDomain AppleICUForce24HourTime -bool true
 
 defaults write com.apple.loginwindow HideUserAvatarAndName -bool false
