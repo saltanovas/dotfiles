@@ -9,7 +9,7 @@ iswrk() {
 }
 
 mkbrewfile() {
-    local configpath="$XDG_CONFIG_HOME/homebrew"
+    local configpath="$DOTFILES_ROOT/.config/homebrew"
     if iswrk; then
         cat "$configpath/Brewfile.p" "$configpath/Brewfile.w" | \
             grep -v '^[[:space:]]*$' | \
