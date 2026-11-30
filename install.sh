@@ -16,8 +16,8 @@ source "$DOTFILES_ROOT/.config/shell/xdg.sh"
 source "$DOTFILES_ROOT/.config/shell/env.sh"
 source "$DOTFILES_ROOT/.config/shell/path.sh"
 
-for script in bootstrap.d/*.sh; do
-    ./"$script" || exit
+for script in "$DOTFILES_ROOT"/bootstrap.d/*.sh; do
+    "$script" || exit
 done
 
 ohai "Dotfiles setup completed successfully! A reboot is a must for all changes to take effect."
