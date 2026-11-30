@@ -1,5 +1,12 @@
 #!/bin/bash
 
+finder_plist="$HOME/Library/Preferences/com.apple.finder.plist"
+plist_upsert() {
+    local plist="$1" key="$2" type="$3" value="$4"
+    /usr/libexec/PlistBuddy -c "Set $key $value" "$plist" 2>/dev/null ||
+        /usr/libexec/PlistBuddy -c "Add $key $type $value" "$plist"
+}
+
 # Enable quit the Finder
 defaults write com.apple.finder QuitMenuItem -bool true
 
@@ -16,11 +23,9 @@ defaults write com.apple.finder WarnOnEmptyTrash -bool false
 # Remove items after 30 days
 defaults write com.apple.finder FXRemoveOldTrashItems -bool true
 # Enable snap-to-grid & show icon previews
-/usr/libexec/PlistBuddy \
-    -c "Set :TrashViewSettings:IconViewSettings:arrangeBy grid" \
-    -c "Set :TrashViewSettings:IconViewSettings:showIconPreview true" \
-    -c "Set :TrashViewSettings:GroupBy 'Date Added'" \
-    "$HOME/Library/Preferences/com.apple.finder.plist"
+plist_upsert "$finder_plist" ":TrashViewSettings:IconViewSettings:arrangeBy" string grid
+plist_upsert "$finder_plist" ":TrashViewSettings:IconViewSettings:showIconPreview" bool true
+plist_upsert "$finder_plist" ":TrashViewSettings:GroupBy" string "Date Added"
 
 # ========================================
 # Browsing
@@ -53,10 +58,8 @@ chflags nohidden ~/Library
 # `icnv` = Icon | `Nlsv` = List | `clmv` = Column | `glyv` = Gallery
 defaults write com.apple.Finder FXPreferredViewStyle -string icnv
 # Enable snap-to-grid & show icon previews
-/usr/libexec/PlistBuddy \
-    -c "Set :StandardViewSettings:IconViewSettings:arrangeBy grid" \
-    -c "Set :StandardViewSettings:IconViewSettings:showIconPreview true" \
-    "$HOME/Library/Preferences/com.apple.finder.plist"
+plist_upsert "$finder_plist" ":StandardViewSettings:IconViewSettings:arrangeBy" string grid
+plist_upsert "$finder_plist" ":StandardViewSettings:IconViewSettings:showIconPreview" bool true
 # Delete layout settings from common folders so they inherit default settings
 rm -f "$HOME/.DS_Store"
 find "$HOME"/{Applications,Desktop,Downloads,.config} -name ".DS_Store" -type f -delete
