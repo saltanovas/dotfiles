@@ -122,6 +122,7 @@
                 "keyword.control.catch-exception.kotlin",
                 "keyword.control.catch.cpp",
                 "keyword.control.catch.java",
+                "keyword.control.finally.java",
                 "keyword.control.conditional.js",
                 "keyword.control.conditional.kotlin",
                 "keyword.control.conditional.ts",
