@@ -5,6 +5,7 @@ go = "latest"
 golangci-lint = "latest"
 
 uv = "latest"
+maven = "latest"
 
 [settings]
 idiomatic_version_file_enable_tools = [
