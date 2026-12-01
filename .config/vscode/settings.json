@@ -67,7 +67,10 @@
     "terminal.integrated.fontSize": 12,
 
     "git.autofetch": true,
+    "git.autofetchPeriod": 60,
     "git.confirmSync": false,
+    "git.rebaseWhenSync": true,
+    "git.postCommitCommand": "sync",
     "git.blame.editorDecoration.enabled": true,
 
     "chat.viewSessions.orientation": "stacked",
