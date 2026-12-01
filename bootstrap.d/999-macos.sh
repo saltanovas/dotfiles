@@ -21,7 +21,6 @@ fi
 
 "$OSX_CONFIG/keymap/init.sh"
 "$OSX_CONFIG/input.sh"
-"$OSX_CONFIG/sound.sh"
 
 "$OSX_CONFIG/appearance.sh"
 "$OSX_CONFIG/menubar.sh"
