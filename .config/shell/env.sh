@@ -33,6 +33,10 @@ export NODE_REPL_HISTORY="$XDG_STATE_HOME/node/history"
 export NPM_CONFIG_USERCONFIG="$XDG_CONFIG_HOME/npm/npmrc"
 # PostgreSQL
 export PSQL_HISTORY="$XDG_STATE_HOME/psql/history"
+# Python
+export PYTHON_HISTORY="$XDG_STATE_HOME/python/history"
+# Vim
+export VIMINFO="$XDG_STATE_HOME/vim/viminfo"
 # tldr. See: https://tldr.sh/tlrc/#configuration
 export TLRC_CONFIG="$XDG_CONFIG_HOME/tlrc/config.toml"
 

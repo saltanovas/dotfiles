@@ -1,3 +1,5 @@
+let &viminfofile = empty($VIMINFO) ? expand('~/.viminfo') : $VIMINFO
+
 " Editing
 set hidden
 set backspace=indent,eol,start
@@ -27,7 +29,6 @@ if exists('+termguicolors')
     set notermguicolors
 endif
 colorscheme bat-base16
-
 
 " Key mappings
 let mapleader = " "
