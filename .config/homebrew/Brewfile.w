@@ -19,6 +19,7 @@ cask "dbeaver-community"
 # Required for work
 # ========================================
 cask "camunda-modeler"
+brew "sonarqube-cli"
 # Install from the portal
 # cask "microsoft-teams"
 # cask "microsoft-outlook"
