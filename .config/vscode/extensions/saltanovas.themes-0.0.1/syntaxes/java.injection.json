@@ -1,0 +1,21 @@
+{
+    "scopeName": "java.injection",
+    "injectionSelector": "L:source.java - comment - string",
+    "patterns": [
+        {
+            "match": "(@)\\s*([\\w$]+(?:\\.[\\w$]+)+)(?![\\w$.]|\\s*\\()",
+            "name": "meta.declaration.annotation.java",
+            "captures": {
+                "1": {
+                    "name": "punctuation.definition.annotation.java"
+                },
+                "2": {
+                    "name": "storage.type.annotation.java"
+                }
+            }
+        },
+        {
+            "include": "source.java#annotations"
+        }
+    ]
+}

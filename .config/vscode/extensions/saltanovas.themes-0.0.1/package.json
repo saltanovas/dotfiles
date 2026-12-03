@@ -16,6 +16,15 @@
                 "uiTheme": "vs-dark",
                 "path": "./themes/darcula.intellij.json"
             }
+        ],
+        "grammars": [
+            {
+                "scopeName": "java.injection",
+                "path": "./syntaxes/java.injection.json",
+                "injectTo": [
+                    "source.java"
+                ]
+            }
         ]
     }
 }
