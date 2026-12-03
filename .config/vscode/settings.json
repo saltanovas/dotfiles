@@ -73,6 +73,11 @@
     "git.postCommitCommand": "sync",
     "git.blame.editorDecoration.enabled": true,
 
+    "github.copilot.enable": {
+        "*": true,
+        "plaintext": false,
+        "markdown": true
+    },
     "chat.viewSessions.orientation": "stacked",
     "chat.tools.terminal.autoApprove": {
         "/usr/libexec/PlistBuddy": true,
@@ -151,11 +156,6 @@
     "workbench.productIconTheme": "icons-carbon",
     "workbench.colorTheme": "Aivaras Darcula IntelliJ",
     "workbench.colorCustomizations": {},
-    "github.copilot.enable": {
-        "*": true,
-        "plaintext": false,
-        "markdown": true
-    },
     "editor.tokenColorCustomizations": {
         "textMateRules": []
     }
