@@ -143,6 +143,7 @@
         "redundantModifiers"
     ],
     // ── Java: build & dependencies ──────────────────────────────────────
+    "java.configuration.detectJdksAtStart": true,
     "java.configuration.updateBuildConfiguration": "automatic", // reload pom/gradle changes without asking
     "java.maven.downloadSources": true, // real sources when jumping into libraries
 
