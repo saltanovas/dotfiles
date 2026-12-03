@@ -19,6 +19,7 @@ brew "zsh-autosuggestions"
 # Core
 brew "age"
 brew "bat"
+brew "cloc"
 brew "delta"
 brew "fd"
 brew "fzf"

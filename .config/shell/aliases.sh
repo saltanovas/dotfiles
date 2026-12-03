@@ -44,6 +44,7 @@ alias tvh='print -zr -- "$(tv zsh-history --inline --no-status-bar)"'
 alias tvgl='tv git-log'
 
 # Tools
+alias fame="git-fame"
 alias pw='head -c 32 /dev/urandom | base64'
 alias tunnel='ssh -R 443:localhost:80 v2@connect.ngrok-agent.com http'
 alias yt='yt-dlp -x -o "%(title)s.%(ext)s"'

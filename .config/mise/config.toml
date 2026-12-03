@@ -1,11 +1,13 @@
 [tools]
 java = ["temurin-25", "temurin-21", "temurin-17"]
+maven = "latest"
 
 go = "latest"
 golangci-lint = "latest"
 
 uv = "latest"
-maven = "latest"
+"pypi:git-fame" = "latest"
+
 
 [settings]
 idiomatic_version_file_enable_tools = [
