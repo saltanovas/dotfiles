@@ -43,6 +43,9 @@
     "editor.formatOnPaste": false,
     "editor.formatOnSave": false,
     "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "files.insertFinalNewline": true,
+    "files.trimFinalNewlines": true,
+    "files.trimTrailingWhitespace": true,
     "[c][cpp]": { "editor.defaultFormatter": "ms-vscode.cpptools" },
     "[go]": { "editor.defaultFormatter": "golang.go" },
     "[java]": { "editor.defaultFormatter": "redhat.java" },
@@ -67,10 +70,9 @@
     "terminal.integrated.fontSize": 12,
 
     "git.autofetch": true,
-    "git.autofetchPeriod": 60,
+    "git.autofetchPeriod": 300,
     "git.confirmSync": false,
     "git.rebaseWhenSync": true,
-    "git.postCommitCommand": "sync",
     "git.blame.editorDecoration.enabled": true,
 
     "github.copilot.enable": {
@@ -122,6 +124,7 @@
 
     // ── Java: code lenses ───────────────────────────────────────────────
     "java.referencesCodeLens.enabled": true, // "N references" above declarations
+    "java.referencesCodeLens.includeFields": true,
     "java.implementationCodeLens": "all", // "N implementations" on interfaces and methods
     // ── Java: inlay hints ───────────────────────────────────────────────
     "java.inlayHints.variableTypes.enabled": false, // type behind `var`
