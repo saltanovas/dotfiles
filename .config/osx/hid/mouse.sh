@@ -2,8 +2,8 @@
 
 # Sensitivity
 defaults write NSGlobalDomain com.apple.mouse.scaling -float 1.0
-# Pointer acceleration | Moves more precisely for slower pointer speeds
-defaults write NSGlobalDomain com.apple.mouse.linear -bool true
+# Pointer acceleration | Moves more precisely for slower pointers speeds
+defaults write NSGlobalDomain com.apple.mouse.linear -bool false
 
 # Scroll speed
 defaults write NSGlobalDomain com.apple.scrollwheel.scaling -float 0.3125
