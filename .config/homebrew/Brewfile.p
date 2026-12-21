@@ -74,19 +74,30 @@ cask "visual-studio-code"
 # ========================================
 # 🔌 VS Code Plugins
 # ========================================
+# Custom CSS for VSCode
+vscode "be5invis.vscode-custom-css"
+# Fix checksums for VSCode after CSS is changed
+vscode "RimuruChan.vscode-fix-checksums-next"
 # C/C++ language support
 vscode "ms-vscode.cpptools"
 # Go language support
 vscode "golang.go"
+# Gradle support
+vscode "vscjava.vscode-gradle"
 # Java language support
 vscode "redhat.java"
+vscode "vscjava.vscode-java-debug"
+vscode "vscjava.vscode-java-test"
 # JavaScript language support inside XML CDATA blocks
 vscode "Jayanthp24.cdata-js-formatter"
 # Maven support
-vscode "vscjava.vscode-maven" 
+vscode "vscjava.vscode-maven"
+# Mustache snippets support
+vscode "imgildev.vscode-mustache-snippets"
 # Unofficial PHP language support
-vscode "DEVSENSE.phptools-vscode"
 vscode "bmewburn.vscode-intelephense-client"
+vscode "DEVSENSE.phptools-vscode"
+vscode "DEVSENSE.composer-php-vscode"
 # Python language support
 vscode "ms-python.python"
 # TypeScript Next features
