@@ -20,5 +20,8 @@
 [include]
     path = ~/.config/delta/config
 
+[url "git@github.com:saltanovas/"]
+	insteadOf = https://github.com/saltanovas/
+
 [includeIf "hasconfig:remote.*.url:git@github.com:telia-*/**"]
     path = ~/.config/git/work.telia.conf
