@@ -124,9 +124,5 @@ vscode "wmanth.jar-viewer"
 vscode "ritwickdey.liveserver"
 # GitHub Copilot chat
 vscode "github.copilot-chat"
-# Color theme
-vscode "saltanovas.themes"
 # Icon theme
 vscode "chadalen.vscode-jetbrains-icon-theme"
-# Product theme
-vscode "antfu.icons-carbon"
