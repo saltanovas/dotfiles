@@ -5,12 +5,12 @@
     "workbench.productIconTheme": "jetcode.icons",
     "vscode_custom_css.statusbar": false,
     "vscode_custom_css.imports": [
-        "file://${userHome}/p/vscode-jetcode/extensions/workbench/renderer/custom.css",
-        "file://${userHome}/p/vscode-jetcode/extensions/workbench/renderer/custom.js"
+        "file://${userHome}/.local/share/jetcode/renderer/custom.css",
+        "file://${userHome}/.local/share/jetcode/renderer/custom.js"
     ],
 
     // ── Window and Explorer ──
-    "window.zoomLevel": -0.2,
+    "window.zoomLevel": 0,
     "window.commandCenter": true,
     "debug.toolBarLocation": "commandCenter",
     "workbench.startupEditor": "newUntitledFile",
@@ -108,7 +108,8 @@
         ".zshrc": "shellscript",
         "Brewfile*": "shellscript",
         "*.conf": "properties",
-        "*.prefs": "properties"
+        "*.prefs": "properties",
+        "**/.config/vscode/settings.json": "jsonc"
     },
     "workbench.editorAssociations": {
         "*.copilotmd": "vscode.markdown.preview.editor",
