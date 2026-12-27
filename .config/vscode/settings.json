@@ -1,86 +1,199 @@
 {
-    "update.mode": "start",
-    "security.workspace.trust.enabled": false,
+    // ── Theme, icons and custom CSS ──
+    "workbench.colorTheme": "Darcula IntelliJ",
+    "workbench.iconTheme": "jetcode.files",
+    "workbench.productIconTheme": "jetcode.icons",
+    "vscode_custom_css.statusbar": false,
+    "vscode_custom_css.imports": [
+        "file://${userHome}/p/vscode-jetcode/extensions/workbench/renderer/custom.css",
+        "file://${userHome}/p/vscode-jetcode/extensions/workbench/renderer/custom.js"
+    ],
 
+    // ── Window and Explorer ──
+    "window.zoomLevel": -0.2,
+    "window.commandCenter": true,
+    "debug.toolBarLocation": "commandCenter",
     "workbench.startupEditor": "newUntitledFile",
     "workbench.activityBar.location": "top",
     "workbench.sideBar.location": "left",
     "workbench.tree.indent": 19,
     "workbench.tree.renderIndentGuides": "always",
-    "explorer.autoReveal": false, // Navigates to the file in the explorer when opened
-    "explorer.compactFolders": true,
     "breadcrumbs.enabled": false,
+    "explorer.autoReveal": false,
+    "explorer.compactFolders": true,
 
-    "editor.scrollbar.horizontal": "auto",
-    "editor.scrollbar.vertical": "auto",
-    "editor.scrollbar.verticalScrollbarSize": 8,
-    "editor.scrollbar.horizontalScrollbarSize": 8,
-    "editor.overviewRulerBorder": false, // Border on the scrollbar
-    "editor.smoothScrolling": true,
-    "editor.scrollBeyondLastLine": false,
-    "editor.stickyScroll.enabled": true,
-    "editor.cursorBlinking": "phase",
-    "editor.cursorSmoothCaretAnimation": "on",
-    "editor.minimap.enabled": false,
-
+    // ── Editor typography and cursor ──
     "editor.fontFamily": "JetBrainsMono Nerd Font",
     "editor.fontSize": 13,
     "editor.lineHeight": 24,
-    "window.zoomLevel": -0.2,
-    "editor.lineDecorationsWidth": 0, // Width between line numbers and code. Unofficial, yet works
-    "editor.tabSize": 4,
-    "editor.detectIndentation": false,
-    "editor.insertSpaces": true, // Use spaces as indentation instead of tabs
-    "editor.renderControlCharacters": true,
-    "editor.renderFinalNewline": "on",
-    "editor.fontLigatures": false, // e.g. != is shown as ≠
+    "editor.fontLigatures": false,
+    "editor.cursorBlinking": "phase",
+    "editor.cursorSmoothCaretAnimation": "on",
+
+    // ── Syntax, guides and folding ──
     "editor.semanticHighlighting.enabled": true,
     "editor.bracketPairColorization.enabled": false,
     "editor.matchBrackets": "near",
-    "editor.foldingHighlight": false, // Highlight the folded code
+    "editor.foldingHighlight": false,
+    "editor.showFoldingControls": "mouseover",
+    "editor.guides.highlightActiveIndentation": true,
+    "editor.lineDecorationsWidth": 0, // Width between line numbers and code. Unofficial, yet works
+    "editor.renderControlCharacters": true,
+    "editor.renderFinalNewline": "on",
 
-    // Formatters
+    // ── Scrolling, minimap and overview ruler ──
+    "editor.smoothScrolling": true,
+    "editor.scrollBeyondLastLine": false,
+    "editor.stickyScroll.enabled": true,
+    "editor.minimap.enabled": false,
+    "editor.scrollbar.horizontal": "auto",
+    "editor.scrollbar.vertical": "auto",
+    "editor.scrollbar.verticalScrollbarSize": 11, // Slim change markers beside the scrollbar
+    "editor.scrollbar.horizontalScrollbarSize": 8,
+    "editor.overviewRulerBorder": false, // Border on the scrollbar
+
+    // ── Documentation hover ──
+    "editor.hover.delay": 350,
+    "editor.hover.hidingDelay": 80,
+    "editor.hover.sticky": true,
+
+    // ── Completion and snippets ──
+    "editor.quickSuggestionsDelay": 0,
+    "editor.snippetSuggestions": "bottom", // Ordering: push cast/par/var below real members
+    "editor.suggest.showStatusBar": true, // Footer like IntelliJ's "Press ↵ to insert, ⇥ to replace"
+    "editor.suggest.insertMode": "insert", // Enter inserts, Tab/Shift+Enter replaces
+    "editor.suggest.showInlineDetails": true, // Signatures and details inline after the name
+    "editor.suggestLineHeight": 24, // Row height/font matched to IntelliJ's popup (colours live in the Darcula IntelliJ theme).
+    "editor.suggestFontSize": 13,
+
+    // ── CodeLens, inlay hints and references ──
+    "editor.codeLens": false,
+    "editor.codeLensFontSize": 11,
+    "editor.inlayHints.enabled": "on",
+    "editor.inlayHints.fontSize": 11,
+    "editor.inlayHints.padding": true,
+    "references.preferredLocation": "view",
+    "jetcode.ide.usages.gap": 12,
+    "jetcode.ide.usages.fontSize": 12,
+
+    // ── Git blame and inline authorship ──
+    "git.blame.editorDecoration.enabled": false, // JetCode IDE draws it after the usage count
+    "git.blame.statusBarItem.enabled": true,
+    "jetcode.ide.blame.fontSize": 12,
+    "jetcode.ide.blame.gap": 12,
+
+    // ── Git sync and diff editor ──
+    "git.autofetch": true,
+    "git.autofetchPeriod": 300,
+    "git.confirmSync": false,
+    "git.rebaseWhenSync": true,
+    "diffEditor.ignoreTrimWhitespace": false,
+
+    // ── Indentation, formatting and save actions ──
+    "editor.tabSize": 4,
+    "editor.detectIndentation": false,
+    "editor.insertSpaces": true, // Use spaces as indentation instead of tabs
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
     "editor.formatOnPaste": false,
     "editor.formatOnSave": false,
-    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.codeActionsOnSave": { "source.organizeImports": "explicit" },
     "files.insertFinalNewline": true,
     "files.trimFinalNewlines": true,
     "files.trimTrailingWhitespace": true,
-    "[c][cpp]": { "editor.defaultFormatter": "ms-vscode.cpptools" },
-    "[go]": { "editor.defaultFormatter": "golang.go" },
-    "[java]": { "editor.defaultFormatter": "redhat.java" },
-    "[php]": { "editor.defaultFormatter": "bmewburn.vscode-intelephense-client" },
-    "[properties]": { "editor.defaultFormatter": "lumirelle.shell-format-rev" },
-    "[shellscript]": { "editor.defaultFormatter": "lumirelle.shell-format-rev" },
-    "[toml]": { "editor.defaultFormatter": "tamasfe.even-better-toml" },
-    "[xml]": { "editor.defaultFormatter": "redhat.vscode-xml" },
-    "workbench.editorAssociations": {
-        "*.copilotmd": "vscode.markdown.preview.editor",
-        "*.plist": "binaryPlistEditor.edit"
-    },
+
+    // ── File associations and editor overrides ──
     "files.associations": {
         ".zprofile": "shellscript",
         ".zshenv": "shellscript",
         ".zshrc": "shellscript",
         "Brewfile*": "shellscript",
-        "*.conf": "properties"
+        "*.conf": "properties",
+        "*.prefs": "properties"
+    },
+    "workbench.editorAssociations": {
+        "*.copilotmd": "vscode.markdown.preview.editor",
+        "*.plist": "binaryPlistEditor.edit"
     },
 
+    // ── Language-specific formatters and indentation ──
+    "[c][cpp]": { "editor.defaultFormatter": "ms-vscode.cpptools" },
+    "[go]": { "editor.defaultFormatter": "golang.go" },
+    "[php]": { "editor.defaultFormatter": "bmewburn.vscode-intelephense-client" },
+    "[properties]": { "editor.defaultFormatter": "lumirelle.shell-format-rev" },
+    "[shellscript]": { "editor.defaultFormatter": "lumirelle.shell-format-rev" },
+    "[toml]": { "editor.defaultFormatter": "tamasfe.even-better-toml" },
+
+    // ── XML and embedded scripts ──
+    "[xml]": {
+        "editor.defaultFormatter": "redhat.vscode-xml",
+        "editor.tabSize": 2,
+        // We do on our own, so need to stay false
+        "editor.guides.indentation": false,
+        "editor.autoClosingBrackets": "languageDefined"
+    },
+    "xml.format.profiles": [
+        {
+            "rootElement": ["script", "event__handler"],
+            "preserveSpace": ["xsl:text", "xsl:comment", "xsl:processing-instruction", "literallayout", "programlisting", "screen", "synopsis", "pre", "xd:pre", "style"]
+        }
+    ],
+
+    // ── Java project import and diagnostics ──
+    "[java]": {
+        "editor.defaultFormatter": "redhat.java",
+        "editor.codeLens": true
+    },
+    "java.settings.url": "${userHome}/.config/vscode/java/compiler.prefs",
+    "java.configuration.detectJdksAtStart": true,
+    "java.configuration.updateBuildConfiguration": "automatic", // reload pom/gradle changes without asking
+    "java.diagnostic.filter": [ "**/target/**" ], // ignore diagnostics in target directories
+    "java.maven.downloadSources": true, // real sources when jumping into libraries
+
+    // ── Java references and inlay hints ──
+    // Clickable Java actions. JetCode IDE already shows inline counts.
+    "java.debug.settings.enableRunDebugCodeLens": true,
+    "java.referencesCodeLens.enabled": false,
+    "java.implementationCodeLens": "none",
+    "java.inlayHints.variableTypes.enabled": false, // type behind `var`
+    "java.inlayHints.parameterTypes.enabled": true, // lambda parameter types
+    "java.inlayHints.parameterNames.enabled": "literals", // parameter names at call sites
+    "java.inlayHints.parameterNames.exclusions": [
+        "*.List.of",
+        "*.Set.of",
+        "*.Map.of",
+        "org.slf4j.Logger.*",
+        "java.lang.Math.*"
+    ],
+
+    // ── Java imports and cleanup ──
+    "java.sources.organizeImports.starThreshold": 99,
+    "java.cleanup.actions": [
+        "renameFileToType",
+        "addOverride",
+        "instanceofPatternMatch",
+        "lambdaExpressionFromAnonymousClass",
+        "switchExpression",
+        "tryWithResource",
+        "stringConcatToTextBlock",
+        "redundantModifiers"
+    ],
+
+    // ── Terminal ──
     "terminal.integrated.fontFamily": "JetBrainsMono Nerd Font",
     "terminal.integrated.fontSize": 12,
 
-    "git.autofetch": true,
-    "git.autofetchPeriod": 300,
-    "git.confirmSync": false,
-    "git.rebaseWhenSync": true,
-    "git.blame.editorDecoration.enabled": true,
+    // ── Application updates and workspace trust ──
+    "update.mode": "start",
+    "security.workspace.trust.enabled": false,
 
+    // ── Copilot and chat ──
     "github.copilot.enable": {
         "*": true,
         "plaintext": false,
         "markdown": true
     },
-    "chat.viewSessions.orientation": "stacked",
+
+    // ── Chat terminal approvals ──
     "chat.tools.terminal.autoApprove": {
         "/usr/libexec/PlistBuddy": true,
         "awk": true,
@@ -121,46 +234,5 @@
         "which": true,
         "zipinfo": true
     },
-
-    // ── Java: code lenses ───────────────────────────────────────────────
-    "java.referencesCodeLens.enabled": true, // "N references" above declarations
-    "java.referencesCodeLens.includeFields": true,
-    "java.implementationCodeLens": "all", // "N implementations" on interfaces and methods
-    // ── Java: inlay hints ───────────────────────────────────────────────
-    "java.inlayHints.variableTypes.enabled": false, // type behind `var`
-    "java.inlayHints.parameterTypes.enabled": true, // lambda parameter types
-    "java.inlayHints.parameterNames.enabled": "all", // parameter names at call sites
-    "java.inlayHints.parameterNames.exclusions": [
-        "*.List.of",
-        "*.Set.of",
-        "*.Map.of",
-        "org.slf4j.Logger.*",
-        "java.lang.Math.*"
-    ],
-    // ── Java: on save ───────────────────────────────────────────────────
-    "editor.codeActionsOnSave": { "source.organizeImports": "explicit" },
-    "java.sources.organizeImports.starThreshold": 99, // never collapse to wildcard imports
-    "java.cleanup.actions": [
-        "renameFileToType",
-        "addOverride",
-        "instanceofPatternMatch",
-        "lambdaExpressionFromAnonymousClass",
-        "switchExpression",
-        "tryWithResource",
-        "stringConcatToTextBlock",
-        "redundantModifiers"
-    ],
-    // ── Java: build & dependencies ──────────────────────────────────────
-    "java.configuration.detectJdksAtStart": true,
-    "java.configuration.updateBuildConfiguration": "automatic", // reload pom/gradle changes without asking
-    "java.diagnostic.filter": [ "**/target/**" ], // ignore diagnostics in target directories
-    "java.maven.downloadSources": true, // real sources when jumping into libraries
-
-    "workbench.iconTheme": "vscode-jetbrains-icon-theme-2023-dark",
-    "workbench.productIconTheme": "icons-carbon",
-    "workbench.colorTheme": "Aivaras Darcula IntelliJ",
-    "workbench.colorCustomizations": {},
-    "editor.tokenColorCustomizations": {
-        "textMateRules": []
-    }
+    "chat.viewSessions.orientation": "stacked"
 }
