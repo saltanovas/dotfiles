@@ -79,8 +79,6 @@
     // ── Git blame and inline authorship ──
     "git.blame.editorDecoration.enabled": false, // JetCode IDE draws it after the usage count
     "git.blame.statusBarItem.enabled": true,
-    "jetcode.ide.blame.fontSize": 12,
-    "jetcode.ide.blame.gap": 12,
 
     // ── Git sync and diff editor ──
     "git.autofetch": true,
@@ -234,6 +232,5 @@
         "unzip": true,
         "which": true,
         "zipinfo": true
-    },
-    "chat.viewSessions.orientation": "stacked"
+    }
 }
