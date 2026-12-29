@@ -1,3 +1,6 @@
+# This only works if it's at the top of ssh_config (before any Host blocks).
+Include ~/.orbstack/ssh/config
+
 Host github.com
     HostName github.com
     User git
