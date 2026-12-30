@@ -10,3 +10,6 @@
 ._*
 .Spotlight-V100
 .Trashes
+
+# Committed once, then edited locally
+.config/git/.mailmap
