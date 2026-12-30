@@ -37,7 +37,7 @@
     "editor.foldingHighlight": false,
     "editor.showFoldingControls": "mouseover",
     "editor.guides.highlightActiveIndentation": true,
-    "editor.lineDecorationsWidth": 0, // Width between line numbers and code. Unofficial, yet works
+    "editor.lineDecorationsWidth": 0, // Width between line numbers and code. Unofficial, shows as unknown, yet works
     "editor.renderControlCharacters": true,
     "editor.renderFinalNewline": "on",
 
