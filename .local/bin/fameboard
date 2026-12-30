@@ -1,0 +1,1127 @@
+#!/usr/bin/env python3
+
+"""Explore a git repository in a full-colour terminal dashboard.
+
+Usage: fameboard [path] [--still] [--color]
+
+  path      start in a folder or file: ".", "$PWD", ~/other/repo, src/main
+            (without it, the whole repository you are in)
+  --still   print the overview once instead of opening the interactive view
+  --color   print once and keep colours when piped (for example to less -R)
+
+Dependencies: git, git-fame, cloc (optional, for the languages panel).
+"""
+
+import argparse
+import json
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import tty
+import unicodedata
+from collections import Counter, namedtuple
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+
+# ── Colours ──────────────────────────────────────────────────────────────────
+
+SUNBURST = ["#ffd166", "#ff9f43", "#ff5e62", "#e0489f", "#8f5bff"]  # title only
+GROWTH = ["#5c2a10", "#b8500f", "#ff8a2b", "#ffd166"]
+HEAT = ["#2a2a2a", "#5c2f12", "#a34e10", "#ea7a1c", "#ffc15a"]
+# Fixed order, checked for colour-blind separation on a #181818 background.
+LANGS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"]
+OTHER, BAR, TRACK, LINE, PICK, GUIDE = "#6b6b6b", "#ea7a1c", "#242424", "#454545", "#343434", "#333333"
+TEXT, MUTED, GREEN, RED = "#e8e8e8", "#8f8f8f", "#8fce6a", "#f0716b"
+
+DEPTH = 0  # 0 = no colour, 8 = 256 colours, 24 = true colour
+
+
+def rgb(value):
+    return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def mix(stops, t):
+    """Colour at position t (0..1) along a list of hex stops."""
+    t = min(max(t, 0), 1) * (len(stops) - 1)
+    i = min(int(t), len(stops) - 2)
+    a, b = rgb(stops[i]), rgb(stops[i + 1])
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * (t - i)) for x, y in zip(a, b))
+
+
+def paint(text, colour, bold=False):
+    if not DEPTH or not text:
+        return text
+    r, g, b = rgb(colour)
+    if DEPTH == 24:
+        code = f"38;2;{r};{g};{b}"
+    elif max(r, g, b) - min(r, g, b) < 12:
+        code = f"38;5;{232 + min(23, max(0, round((r - 8) / 10)))}"
+    else:
+        r, g, b = (0 if v < 48 else 1 if v < 115 else (v - 35) // 40 for v in (r, g, b))
+        code = f"38;5;{16 + 36 * r + 6 * g + b}"
+    return f"\033[{'1;' if bold else ''}{code}m{text}\033[0m"
+
+
+# ── Text helpers ─────────────────────────────────────────────────────────────
+
+ANSI = re.compile(r"\033\[[0-9;]*m")
+
+
+def width(text):
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+               for c in ANSI.sub("", text))
+
+
+def pad(text, size, right=False):
+    gap = " " * max(0, size - width(text))
+    return gap + text if right else text + gap
+
+
+def clip(text, size, keep_end=False):
+    if width(text) <= size:
+        return text
+    while text and width(text) > size - 1:
+        text = text[1:] if keep_end else text[:-1]
+    return "…" + text if keep_end else text + "…"
+
+
+def compact(n):
+    for limit, unit in ((1e6, "M"), (1e4, "k")):
+        if abs(n) >= limit:
+            return f"{n / (1e6 if unit == 'M' else 1e3):.1f}{unit}"
+    return f"{n:,.0f}"
+
+
+def day(d):
+    return f"{d.day} {d:%b %Y}"
+
+
+def percent(share):
+    return "<1%" if 0 < share < 0.005 else f"{share:.0%}"
+
+
+def plural(n, word):
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def bar(share, size):
+    """A bar that brightens along its length, on a faint track."""
+    filled = min(size, max(round(share * size), 1 if share > 0 else 0))
+    return "".join(paint("▆", mix(GROWTH[1:], x / size)) for x in range(filled)) + paint(("▆" if DEPTH else "·") * (size - filled), TRACK)
+
+
+def panel(title, lines, size, note=""):
+    inner = size - 4
+    room = size - 5 - width(title) - (width(note) + 2 if note else 0)
+    top = paint("╭─ ", LINE) + paint(title, TEXT, True) + " " + paint("─" * room, LINE)
+    top += (" " + paint(note, MUTED) + " " if note else "") + paint("╮", LINE)
+    side = paint("│", LINE)
+    body = [f"{side} {pad(line, inner)} {side}" for line in lines]
+    return [top, *body, paint("╰" + "─" * (size - 2) + "╯", LINE)]
+
+
+def beside(make_left, make_right, left, right):
+    """Two panels next to each other, padded to the same height."""
+    a, b = make_left[1], make_right[1]
+    height = max(len(a), len(b))
+    a, b = (x + [""] * (height - len(x)) for x in (a, b))
+    return [x + " " + y for x, y in zip(panel(make_left[0], a, left, make_left[2]),
+                                        panel(make_right[0], b, right, make_right[2]))]
+
+
+# ── Data ─────────────────────────────────────────────────────────────────────
+
+Commit = namedtuple("Commit", "sha author when subject files added removed")
+Person = namedtuple("Person", "name commits added removed alive last")
+Entry = namedtuple("Entry", "name path folder changes added removed owner last")
+
+RUNNING = set()  # child processes, stopped when quitting
+
+
+def run(cmd, cwd=None):
+    with subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as child:
+        RUNNING.add(child)
+        out, err = child.communicate()
+        RUNNING.discard(child)
+    if child.returncode:
+        raise RuntimeError(err.decode("utf-8", "replace").strip().split("\n")[-1] or f"{cmd[0]} failed")
+    return out.decode("utf-8", "replace")
+
+
+def read_log(root):
+    """All commits except merges, newest first. Paths are the current ones, following renames."""
+    out = run(["git", "-C", root, "log", "--no-merges", "-M", "-z", "--numstat",
+               "--format=%x01%h%x02%aN%x02%aI%x02%s"])
+    commits, moved = [], {}
+    for chunk in out.split("\x01")[1:]:
+        head, *parts = chunk.split("\0")
+        sha, author, stamp, subject = head.split("\x02", 3)
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        files, parts = [], iter(parts)
+        for part in parts:
+            cells = part.strip("\n").split("\t", 2)
+            if len(cells) < 3:
+                continue
+            path = cells[2]
+            if not path:  # a rename: the old and new paths follow
+                old, path = next(parts), next(parts)
+                moved[old] = moved.get(path, path)
+            counts = (0, 0) if cells[0] == "-" else (int(cells[0]), int(cells[1]))
+            files.append((moved.get(path, path), *counts))
+        commits.append(Commit(sha, author, when, clean(subject), files,
+                              sum(f[1] for f in files), sum(f[2] for f in files)))
+    return commits
+
+
+def clean(text):
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def inside(path, scope):
+    return not scope or path == scope or path.startswith(scope + "/")
+
+
+# Names cloc does not recognise, with the extension it does.
+SUFFIX = {".zshrc": ".zsh", ".zshenv": ".zsh", ".zprofile": ".zsh", ".zlogin": ".zsh", ".zlogout": ".zsh",
+          ".bashrc": ".bash", ".bash_profile": ".bash", ".bash_aliases": ".bash", ".profile": ".sh",
+          "vimrc": ".vim", ".vimrc": ".vim"}
+LANGUAGE = {"Bourne Shell": "Shell", "Bourne Again Shell": "Shell", "zsh": "Zsh", "vim script": "Vim script"}
+
+
+def cloc(args, cwd):
+    """Run cloc and return {path: (language, lines of code)}."""
+    try:
+        out = run(["cloc", "--by-file", "--json", "--quiet", *args], cwd)
+        data = json.loads(out[out.index("{"):])
+    except (RuntimeError, ValueError):
+        return {}
+    return {path[2:] if path.startswith("./") else path: (LANGUAGE.get(v["language"], v["language"]), v["code"])
+            for path, v in data.items() if "language" in v}
+
+
+class Repo:
+    def __init__(self, folder="."):
+        self.root = run(["git", "-C", folder, "rev-parse", "--show-toplevel"]).strip()
+        self.name = os.path.basename(self.root)
+        self.tracked = [f for f in run(["git", "-C", self.root, "ls-files", "-z"]).split("\0") if f]
+        self.files = set(self.tracked)
+        self.commits = read_log(self.root)
+        self.branch = run(["git", "-C", self.root, "rev-parse", "--abbrev-ref", "HEAD"]).strip()
+        self.pool = ThreadPoolExecutor(4)
+        self.fames, self.scoped = {}, {}
+        self.cloc = self.pool.submit(self.read_cloc)
+
+    def read_cloc(self):
+        """Language and lines of code per file."""
+        if not shutil.which("cloc"):
+            return None
+        found = cloc(["--vcs=git", "."], self.root)
+        # cloc always skips .config folders and does not know files such as .zshrc,
+        # so those are counted from temporary copies with a clear name.
+        awkward = [f for f in self.tracked if ".config" in f.split("/")[:-1] or os.path.basename(f) in SUFFIX]
+        with tempfile.TemporaryDirectory(prefix="fameboard-") as folder:
+            for i, path in enumerate(awkward):
+                source = os.path.join(self.root, path)
+                name = os.path.basename(path)
+                try:
+                    if os.path.isfile(source) and not os.path.islink(source) and os.path.getsize(source) < 5e6:
+                        os.mkdir(os.path.join(folder, str(i)))
+                        shutil.copyfile(source, os.path.join(folder, str(i), name + SUFFIX.get(name, "")))
+                except OSError:
+                    continue
+            if awkward:
+                for path, value in cloc(["."], folder).items():
+                    found[awkward[int(path.split("/")[0])]] = value
+        return found
+
+    def read_fame(self, scope):
+        cmd = ["git-fame", "-s", "--log=ERROR", "--format=json"]
+        if scope:
+            cmd.append(f"--incl=^{re.escape(scope)}" + ("$" if scope in self.files else "/"))
+        try:
+            return {row[0]: row[1] for row in json.loads(run(cmd + [self.root]))["data"]}
+        except (RuntimeError, ValueError):
+            return {}  # git-fame fails when a scope holds no text files
+
+    def fame(self, scope):
+        """A future with the surviving lines per author."""
+        if scope not in self.fames:
+            self.fames[scope] = self.pool.submit(self.read_fame, scope)
+        return self.fames[scope]
+
+    def languages(self, scope):
+        data = self.cloc.result() if self.cloc.done() else None
+        if data is None:
+            return None
+        totals = Counter()
+        for path, (language, code) in data.items():
+            if inside(path, scope):
+                totals[language] += code
+        return totals
+
+    def select(self, scope="", author=None, year=None):
+        """Commits within a path, by one author, in one year."""
+        if scope not in self.scoped:
+            found = self.commits
+            if scope:
+                found = []
+                for c in self.commits:
+                    files = [f for f in c.files if inside(f[0], scope)]
+                    if files:
+                        found.append(c._replace(files=files, added=sum(f[1] for f in files),
+                                                removed=sum(f[2] for f in files)))
+            self.scoped[scope] = found
+        return [c for c in self.scoped[scope]
+                if (author is None or c.author == author) and (year is None or c.when.year == year)]
+
+
+def people(commits, fame):
+    """One row per author. Without fame, surviving lines are unknown (None)."""
+    rows = {}
+    for c in commits:
+        row = rows.setdefault(c.author, [0, 0, 0, c.when])
+        row[0] += 1
+        row[1] += c.added
+        row[2] += c.removed
+        row[3] = max(row[3], c.when)
+    for name in fame or ():
+        rows.setdefault(name, [0, 0, 0, None])
+    return [Person(name, n, added, removed, None if fame is None else fame.get(name, 0), last)
+            for name, (n, added, removed, last) in rows.items()]
+
+
+def entries(commits, tracked, scope, everything):
+    """The files and folders directly inside a scope, with their share of the history."""
+    start = len(scope) + 1 if scope else 0
+    stats, names = {}, {}
+    for path in tracked:
+        if inside(path, scope):
+            name, slash, _ = path[start:].partition("/")
+            names[path] = name or os.path.basename(path)
+            stats.setdefault(names[path], [bool(slash), 0, 0, 0, Counter(), None])
+    for c in commits:
+        seen = set()
+        for path, added, removed in c.files:
+            name = names.get(path)
+            if name is None:
+                continue
+            row = stats[name]
+            row[1] += name not in seen
+            seen.add(name)
+            row[2] += added
+            row[3] += removed
+            row[4][c.author] += added
+            row[5] = max(row[5], c.when) if row[5] else c.when
+    return [Entry(name, scope if scope in names else f"{scope}/{name}".lstrip("/"), folder, n, added, removed,
+                  owners.most_common(1)[0][0] if owners else "", last)
+            for name, (folder, n, added, removed, owners, last) in stats.items() if n or everything]
+
+
+# ── Title ────────────────────────────────────────────────────────────────────
+
+GLYPHS = {
+    "a": "### #.# ### #.# #.#", "b": "##. #.# ##. #.# ##.", "c": "### #.. #.. #.. ###",
+    "d": "##. #.# #.# #.# ##.", "e": "### #.. ##. #.. ###", "f": "### #.. ##. #.. #..",
+    "g": "#### #... #.## #..# ####", "h": "#.# #.# ### #.# #.#", "i": "# # # # #",
+    "j": "..# ..# ..# #.# ###", "k": "#..# #.#. ##.. #.#. #..#", "l": "#.. #.. #.. #.. ###",
+    "m": "#...# ##.## #.#.# #...# #...#", "n": "#..# ##.# #.## #..# #..#", "o": "### #.# #.# #.# ###",
+    "p": "### #.# ### #.. #..", "q": "#### #..# #..# #.## ####", "r": "##. #.# ##. #.# #.#",
+    "s": "### #.. ### ..# ###", "t": "### .#. .#. .#. .#.", "u": "#.# #.# #.# #.# ###",
+    "v": "#.# #.# #.# #.# .#.", "w": "#...# #...# #.#.# ##.## #...#", "x": "#.# #.# .#. #.# #.#",
+    "y": "#.# #.# ### .#. .#.", "z": "### ..# .#. #.. ###", "0": "### #.# #.# #.# ###",
+    "1": "## .# .# .# .#", "2": "### ..# ### #.. ###", "3": "### ..# ### ..# ###",
+    "4": "#.# #.# ### ..# ..#", "5": "### #.. ### ..# ###", "6": "### #.. ### #.# ###",
+    "7": "### ..# ..# ..# ..#", "8": "### #.# ### #.# ###", "9": "### #.# ### ..# ###",
+    "-": ".. .. ## .. ..", "_": "... ... ... ... ###", ".": ". . . . #", " ": ".. .. .. .. ..",
+}
+
+
+def plain(name):
+    """Lower case without accents, so that Š is drawn as S."""
+    return "".join(c for c in unicodedata.normalize("NFKD", name.lower()) if not unicodedata.combining(c))
+
+
+def banner(name, size, shift=0.0):
+    """The name in small block letters, three lines high."""
+    glyphs = [GLYPHS.get(c, GLYPHS["-"]).split() for c in plain(name)]
+    rows = [".".join(g[y] for g in glyphs) for y in range(5)]
+    if len(rows[0]) > size:
+        return [paint(clip(name, size), SUNBURST[1], True)]
+
+    def tint(x, total):
+        return mix(SUNBURST, x / max(1, total - 1) + shift)
+
+    rows.append("." * len(rows[0]))
+    half = {"##": "█", "#.": "▀", ".#": "▄", "..": " "}
+    return ["".join(paint(half[a + b], tint(x, len(rows[0]))) if a + b != ".." else " "
+                    for x, (a, b) in enumerate(zip(rows[y], rows[y + 1]))) for y in (0, 2, 4)]
+
+
+# ── Panels ───────────────────────────────────────────────────────────────────
+
+def tiles(stats, size, grow):
+    cell = size // len(stats)
+    values = "".join(pad(paint(value if isinstance(value, str) else sign + compact(value * grow) + unit, colour, True),
+                         cell) for _, value, sign, unit, colour in stats)
+    return [values, "".join(pad(paint(label, MUTED), cell) for label, *_ in stats)]
+
+
+def growth(commits, base, size, grow, height=9):
+    """Net lines over time, as a filled area."""
+    points = sorted((c.when.timestamp(), c.added - c.removed) for c in commits)
+    start, end = points[0][0], points[-1][0]
+    plot = size - 8
+    levels, total, i = [], base, 0
+    for x in range(plot):
+        limit = start + (end - start) * (x + 1) / plot
+        while i < len(points) and (points[i][0] <= limit or x == plot - 1):
+            total += points[i][1]
+            i += 1
+        levels.append(max(0, total))
+    top = max(levels) or 1
+    lines = []
+    for row in range(height, 0, -1):
+        label = compact(top * row / height) if row in (height, round(height / 2)) else ""
+        colour = mix(GROWTH, (row - 0.5) / height)
+        fills = (min(8, max(0, round((v / top * grow * height - row + 1) * 8))) for v in levels)
+        lines.append(paint(pad(label, 6, True), MUTED) + "  " + paint("".join(" ▁▂▃▄▅▆▇█"[f] for f in fills), colour))
+    dates = [c.when for c in commits]
+    first, middle, last = (day(d) for d in (min(dates), datetime.fromtimestamp((start + end) / 2), max(dates)))
+    gap = plot - len(first) - len(middle) - len(last)
+    axis = first + " " * (gap // 2) + middle + " " * (gap - gap // 2) + last
+    return [*lines, " " * 8 + paint(axis, MUTED)]
+
+
+def heatmap(commits, size, year=None):
+    """One square per day, weeks across, as on GitHub."""
+    per_day = Counter(c.when.date() for c in commits)
+    today = date.today()
+    if year:
+        last = min(date(year, 12, 31), max(today, max(per_day)))
+    else:
+        last = max(per_day)
+        last = max(last, today) if (today - last).days < 60 else last
+    weeks = min(53, (size - 4) // 2)
+    first = last - timedelta(days=last.weekday(), weeks=weeks - 1)
+    shown = sorted(n for d, n in per_day.items() if d >= first) or [1]
+    cuts = [shown[int(len(shown) * q)] for q in (0.25, 0.5, 0.75)]
+
+    def level(n):
+        return 0 if not n else 1 + sum(n > cut for cut in cuts)
+
+    months, seen = [" "] * (weeks * 2 + 4), None
+    for w in range(weeks):
+        monday = first + timedelta(weeks=w)
+        if monday.month != seen and monday.day <= 7:
+            months[w * 2:w * 2 + 3] = f"{monday:%b}"
+        seen = monday.month
+    block = weeks * 2 - 1
+    left = max(4, (size - block) // 2)
+    lines = [" " * left + paint("".join(months)[:block], MUTED)]
+    for weekday in range(7):
+        cells = ""
+        for w in range(weeks):
+            d = first + timedelta(weeks=w, days=weekday)
+            off = d > last or (year and d.year != year)
+            cells += "  " if off else paint("■ ", HEAT[level(per_day[d])])
+        lines.append(paint(pad({0: "Mon ", 2: "Wed ", 4: "Fri "}.get(weekday, ""), left, True), MUTED) + cells)
+
+    streak = best = 0
+    previous = None
+    for d in sorted(per_day):
+        streak = streak + 1 if previous and (d - previous).days == 1 else 1
+        best, previous = max(best, streak), d
+    busiest, count = max(per_day.items(), key=lambda item: item[1])
+    legend = paint("Less ", MUTED) + "".join(paint("■ ", c) for c in HEAT) + paint("More", MUTED)
+    fact = paint(clip(f"Longest streak {plural(best, 'day')}  ·  busiest day {day(busiest)}, "
+                      f"{plural(count, 'commit')}", block - 24), MUTED)
+    return [*lines, "", " " * left + pad(fact, block - width(legend)) + legend]
+
+
+def heading(cells, active):
+    """Column titles, with the sorted one marked."""
+    return "".join(paint(pad("▾" + label if label == active else label, w, True), TEXT if label == active else MUTED)
+                   for label, w in cells)
+
+
+def author_table(rows, size, basis, active=""):
+    """Header and row painter. Shares are of surviving lines, or of added lines if those are unknown."""
+    total = sum(getattr(p, basis) or 0 for p in rows) or 1
+    names = min(22, size - 63, max([width(p.name) for p in rows] + [7]))
+    room = size - names - 2 - 55
+    header = " " * (names + 2 + room) + heading(
+        [("share", 8), ("surviving", 11), ("added", 10), ("removed", 10), ("kept", 6), ("commits", 10)], active)
+
+    def draw(p):
+        share = (getattr(p, basis) or 0) / total
+        kept = f"{min(100, round(100 * p.alive / p.added))}%" if p.added and p.alive is not None else "–"
+        return (paint(pad(clip(p.name, names), names), TEXT, True) + "  " + bar(share, room)
+                + pad(percent(share), 8, True) + pad("–" if p.alive is None else compact(p.alive), 11, True)
+                + paint(pad("+" + compact(p.added), 10, True), GREEN)
+                + paint(pad("−" + compact(p.removed), 10, True), RED)
+                + pad(kept, 6, True) + pad(f"{p.commits:,}", 10, True))
+    return header, draw
+
+
+def file_table(rows, size, active=""):
+    wide = size >= 100
+    fixed = 8 + 10 + 10 + 14 + (20 if wide else 0)
+    names = min(max([width(r.name) + r.folder for r in rows] + [12]), 40, size - fixed - 8)
+    room = size - names - 2 - fixed
+    top = max([r.changes for r in rows] + [1])
+    header = " " * (names + 2 + room) + heading([("changes", 8), ("added", 10), ("removed", 10)], active)
+    header += paint("  " + pad("main author", 18), MUTED) if wide else ""
+    header += heading([("last change", 14)], active)
+
+    def draw(r):
+        name = pad(clip(r.name, names - r.folder) + "/" * r.folder, names)
+        return (paint(name, "#ffb066" if r.folder else TEXT, r.folder) + "  " + bar(r.changes / top, room)
+                + pad(f"{r.changes:,}", 8, True) + paint(pad("+" + compact(r.added), 10, True), GREEN)
+                + paint(pad("−" + compact(r.removed), 10, True), RED)
+                + ("  " + pad(clip(r.owner, 17), 18) if wide else "")
+                + paint(pad(day(r.last) if r.last else "–", 14, True), MUTED))
+    return header, draw
+
+
+def commit_table(rows, size, active=""):
+    names = min(18, max([width(c.author) for c in rows] + [6]))
+    room = size - 18 - 10 - names - 2 - 18
+    header = (heading([("date", 5)], active) + " " * 13 + paint(pad("commit", 10) + pad("author", names + 2)
+              + pad("message", room), MUTED) + heading([("added", 9), ("removed", 9)], active))
+
+    def draw(c):
+        return (paint(pad(f"{c.when:%Y-%m-%d %H:%M}", 18), MUTED) + paint(pad(c.sha[:8], 10), "#ffb066")
+                + pad(clip(c.author, names), names + 2) + paint(pad(clip(c.subject, room - 1), room), TEXT)
+                + paint(pad("+" + compact(c.added), 9, True), GREEN) + paint(pad("−" + compact(c.removed), 9, True), RED))
+    return header, draw
+
+
+def languages(cloc, size):
+    rows = sorted(((n, name) for name, n in cloc.items() if n), reverse=True)
+    if not rows:
+        return [paint("No source code found", MUTED)]
+    total = sum(n for n, _ in rows)
+    parts = [(n, name, LANGS[i]) for i, (n, name) in enumerate(rows[:7])]
+    if len(rows) > 7:
+        parts.append((sum(n for n, _ in rows[7:]), "Other", OTHER))
+    room = size - len(parts) + 1  # one blank column between segments
+    cells = [max(1, int(room * n / total)) for n, _, _ in parts]
+    cells[0] += room - sum(cells)
+    strip = " ".join(paint("█" * c, colour) for c, (_, _, colour) in zip(cells, parts))
+    lines = [strip, strip, ""]
+    for n, name, colour in parts:
+        lines.append(paint("■ ", colour) + pad(clip(name, size - 22), size - 20)
+                     + pad(compact(n), 9, True) + paint(pad(percent(n / total), 9, True), MUTED))
+    return lines
+
+
+def round_unit(top):
+    """The smallest round number that reaches top when multiplied by five."""
+    unit = 1
+    while True:
+        for n in (1, 2, 3, 4, 5, 6, 8):
+            if 5 * n * unit >= top:
+                return n * unit
+        unit *= 10
+
+
+def clock(commits, size):
+    """Commits per hour of the day.
+
+    The guide lines run through the middle of rows 2, 5 and 8, which are 1.5, 4.5 and 7.5
+    rows high. That is one, three and five units, so each line is level with its label.
+    """
+    hours = Counter(c.when.hour for c in commits)
+    peak = max(hours, key=hours.get)
+    unit = round_unit(hours[peak])
+    marks = {2: unit, 5: 3 * unit, 8: 5 * unit}
+    labels = max(len(compact(n)) for n in marks.values()) + 1
+    step = min(4, (size - labels) // 24)  # columns per hour, the last one a gap
+    thick = max(1, step - 1)
+    plot = 24 * step - (step - thick)
+    left = max(labels, (size - plot) // 2)
+    lines = []
+    for row in range(8, 0, -1):
+        empty = paint("─", GUIDE) if row in marks else " "
+        cells = ""
+        for h in range(24):
+            fill = min(8, max(0, round((hours[h] / unit * 1.5 - row + 1) * 8)))
+            if row == 1 and hours[h]:
+                fill = max(1, fill)
+            cells += paint(" ▁▂▃▄▅▆▇█"[fill] * thick, BAR) if fill else empty * thick
+            if h < 23:
+                cells += empty * (step - thick)
+        lines.append(paint(pad(compact(marks[row]) if row in marks else "", left - 1, True), MUTED) + " " + cells)
+    axis = [" "] * (plot + 2)
+    for h in (0, 6, 12, 18, 23):
+        axis[h * step:h * step + 2] = f"{h:02}"
+    night = sum(n for h, n in hours.items() if h >= 22 or h < 5) / len(commits)
+    fact = clip(f"Peak {peak:02}:00, {plural(hours[peak], 'commit')}  ·  {night:.0%} at night (22–05)", size)
+    return [*lines, " " * left + paint("".join(axis).rstrip(), MUTED), "",
+            " " * ((size - width(fact)) // 2) + paint(fact, MUTED)]
+
+
+def hotspots(touched, tracked, size, limit=8):
+    rows = [(n, path) for path, n in touched.most_common() if path in tracked][:limit]
+    if not rows:
+        return [paint("None of these files exist any more", MUTED)]
+    top = rows[0][0]
+    names = min(max([width(p) for _, p in rows] + [10]), size // 2)
+    room = size - names - 2 - 14
+    return [pad(clip(path, names, True), names) + "  " + bar(n / top, room)
+            + pad(plural(n, "change"), 14, True) for n, path in rows]
+
+
+# ── Overview ─────────────────────────────────────────────────────────────────
+
+class Overview:
+    """Every panel for one selection of path, author and year."""
+
+    def __init__(self, repo, size, scope="", author=None, year=None):
+        self.repo, self.size, self.scope, self.author, self.year = repo, size, scope, author, year
+        self.commits = repo.select(scope, author, year)
+        self.base = sum(c.added - c.removed for c in repo.select(scope, author) if c.when.year < year) if year else 0
+        self.fame = None
+        self.pending = False
+        if year is None:  # git-fame counts today's lines, so there is no figure for a single year
+            future = repo.fame(scope)
+            self.pending = not future.done()
+            self.fame = None if self.pending else future.result()
+
+    def hero(self, grow=1.0, shift=0.0):
+        size, commits = self.size, self.commits
+        name = self.author or os.path.basename(self.scope) or self.repo.name
+        span = [self.repo.branch]
+        if commits:
+            dates = [c.when for c in commits]
+            span.append(f"{day(min(dates))} to {day(max(dates))}")
+        if self.scope:
+            span.append(self.scope)
+        title, details = banner(name, size, shift), "  ·  ".join(span)
+        if width(title[-1]) + width(details) + 4 <= size:
+            title[-1] = pad(title[-1], size - width(details)) + paint(details, MUTED)
+        else:
+            title += ["", paint(clip(details, size), MUTED)]
+        top = ["", *title, ""]
+        if not commits:
+            return [*top, paint("No commits here. Press Esc to step back, or left and right for another year.", TEXT)]
+        added, removed = sum(c.added for c in commits), sum(c.removed for c in commits)
+        unknown = "…" if self.pending else "–"
+        alive = kept = unknown
+        if self.fame is not None:
+            alive = self.fame.get(self.author, 0) if self.author else sum(self.fame.values())
+            kept = min(100, 100 * alive / added) if added else "–"
+        writers = len({c.author for c in commits})
+        if self.author or self.year:
+            files = len({f[0] for c in commits for f in c.files})
+        else:
+            files = sum(inside(f, self.scope) for f in self.repo.tracked)
+        stats = [("surviving lines", alive, "", "", TEXT), ("added", added, "+", "", GREEN),
+                 ("removed", removed, "−", "", RED), ("kept", kept, "", "%", TEXT),
+                 ("commits", len(commits), "", "", TEXT), ("author" if writers == 1 else "authors", writers, "", "", TEXT),
+                 ("files touched" if self.author or self.year else "files", files, "", "", TEXT)]
+        if size < 112:  # short labels for narrow windows
+            stats = [(label.split()[0], *others) for label, *others in stats]
+        return [*top, *tiles(stats, size, grow), "",
+                *panel("Growth", growth(commits, self.base, size - 4, grow), size, "net lines over time")]
+
+    def rest(self):
+        size, inner, commits = self.size, self.size - 4, self.commits
+        if not commits:
+            return []
+        out = panel("Activity", heatmap(commits, inner, self.year), size, "commits per day")
+        if not self.author:
+            rows = people(commits, self.fame)
+            basis = "added" if self.fame is None else "alive"
+            rows.sort(key=lambda p: (-(getattr(p, basis) or 0), -p.added))
+            header, draw = author_table(rows, inner, basis)
+            lines = [header, *map(draw, rows[:8])]
+            if len(rows) > 8:
+                lines.append(paint(f"+ {plural(len(rows) - 8, 'more author')}", MUTED))
+            note = "who last changed the lines that are still here" if basis == "alive" else "share of added lines"
+            out += panel("Authors", lines, size, note)
+        langs = None if self.author or self.year else self.repo.languages(self.scope)
+        if langs and size >= 118:
+            left = size // 2
+            right = size - left - 1
+            out += beside(["Languages", languages(langs, left - 4), "lines of code"],
+                          ["Rhythm", clock(commits, right - 4), "commits by hour"], left, right)
+        else:
+            if langs:
+                out += panel("Languages", languages(langs, inner), size, "lines of code")
+            out += panel("Rhythm", clock(commits, inner), size, "commits by hour")
+        touched = Counter(path for c in commits for path in {f[0] for f in c.files})
+        return out + panel("Hotspots", hotspots(touched, self.repo.files, inner), size,
+                           "files changed in the most commits")
+
+
+# ── Interactive view ─────────────────────────────────────────────────────────
+
+HELP = {
+    "Move": [("↑ ↓ or k j", "move or scroll"),
+             ("PgUp PgDn", "one page"),
+             ("g G", "first or last row"),
+             ("← → or h l", "earlier or later year"),
+             ("1 2 3 4", "choose a view"),
+             ("Tab", "next view")],
+    "Act": [("Enter", "open selected row"),
+            ("Esc", "step back"),
+            ("Backspace", "parent folder"),
+            ("s", "change the sorting"),
+            ("/", "search the list"),
+            ("q", "quit")],
+}
+MOUSE = "Mouse: scroll, click tabs and rows. Hold Shift to select text."
+
+
+def key_list():
+    """The shortcuts as plain text, for --help."""
+    groups = (f"{name}:\n" + "".join(f"  {pad(key, 13)}{what}\n" for key, what in keys) for name, keys in HELP.items())
+    return "\n".join(groups) + "\n" + MOUSE
+
+
+VIEWS = ["Overview", "Authors", "Files", "Commits"]
+SORTS = {1: ["surviving", "commits", "added", "removed", "kept"],
+         2: ["changes", "added", "removed", "last change"],
+         3: ["date", "added", "removed"]}
+KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down",
+        "\x1b[C": "right", "\x1bOC": "right", "l": "right", "\x1b[D": "left", "\x1bOD": "left", "h": "left",
+        "\x1b[5~": "pageup", "\x1b[6~": "pagedown", " ": "pagedown", "\x1b[H": "home", "\x1b[1~": "home", "g": "home",
+        "\x1b[F": "end", "\x1b[4~": "end", "G": "end", "\r": "enter", "\n": "enter", "\x1b": "esc",
+        "\x7f": "backspace", "\x08": "backspace", "\t": "tab", "\x1b[Z": "backtab", "\x03": "quit", "q": "quit"}
+TOKEN = re.compile(r"\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-9;]*[A-Za-z~]|\x1bO.|.", re.S)
+
+
+def locate(path):
+    """Turn a path argument into a repository and the scope inside it.
+
+    Links are followed, so ~/.config/git opens the dotfiles repository it points to.
+    """
+    if not path:
+        return Repo(), ""
+    target = os.path.realpath(os.path.expanduser(path))
+    if os.path.exists(target):
+        repo = Repo(target if os.path.isdir(target) else os.path.dirname(target))
+        scope = os.path.relpath(target, os.path.realpath(repo.root))
+    else:  # not found from here: try it from the top of the current repository
+        repo, scope = Repo(), os.path.normpath(path)
+    scope = "" if scope == "." else scope
+    if not any(inside(f, scope) for f in repo.tracked):
+        raise RuntimeError(f"no tracked files in '{path}'")
+    return repo, scope
+
+
+class App:
+    def __init__(self, repo, scope):
+        self.repo, self.scope, self.author, self.year = repo, scope, None, None
+        self.view, self.cursor, self.offset, self.query = 0, 0, 0, ""
+        self.typing = self.help = False
+        self.sorts = {1: 0, 2: 0, 3: 0}
+        self.history, self.cache, self.clicks = [], {}, []
+        self.started = time.time()
+        self.length = self.page = 0
+        self.items = []
+
+    # State ----------------------------------------------------------------
+
+    def snapshot(self):
+        return self.scope, self.author, self.year, self.view, self.cursor, self.offset, self.query
+
+    def go(self, **changes):
+        """Change the selection, remembering where we were."""
+        self.history.append(self.snapshot())
+        self.cursor, self.offset, self.query = 0, 0, ""
+        for name, value in changes.items():
+            setattr(self, name, value)
+        if self.view == 0:
+            self.started = time.time()
+
+    def back(self):
+        if self.history:
+            (self.scope, self.author, self.year, self.view, self.cursor, self.offset, self.query) = self.history.pop()
+
+    def grow(self):
+        """Progress of the opening animation: 0 to 1."""
+        length = 0.9 if not self.history else 0.45
+        t = min(1, (time.time() - self.started) / length)
+        return 1 - (1 - t) ** 3
+
+    def loading(self):
+        return not all(f.done() for f in [self.repo.cloc, *self.repo.fames.values()])
+
+    # Drawing --------------------------------------------------------------
+
+    def overview(self, size):
+        key = (size, self.scope, self.author, self.year, self.loading())
+        if self.cache.get("key") != key:
+            board = Overview(self.repo, size, self.scope, self.author, self.year)
+            self.cache = {"key": key, "board": board, "hero": board.hero(), "rest": board.rest()}
+        grow = self.grow()
+        hero = self.cache["hero"] if grow >= 1 else self.cache["board"].hero(grow, 1 - grow)
+        return hero + self.cache["rest"] + [""]
+
+    def table(self, inner):
+        """Sorted and searched rows for the current list, with its header and row painter."""
+        sort = SORTS[self.view][self.sorts[self.view]]
+        commits = self.repo.select(self.scope, None if self.view == 1 else self.author, self.year)
+        if self.view == 1:
+            fame = None
+            if self.year is None and self.repo.fame(self.scope).done():
+                fame = self.repo.fame(self.scope).result()
+            rows = people(commits, fame)
+            order = {"surviving": lambda p: (p.alive or 0, p.added), "commits": lambda p: p.commits,
+                     "added": lambda p: p.added, "removed": lambda p: p.removed,
+                     "kept": lambda p: min(1, (p.alive or 0) / p.added) if p.added else -1}[sort]
+            label, search = "author", lambda p: p.name
+            maker = lambda r: author_table(r, inner, "added" if fame is None else "alive", sort)
+        elif self.view == 2:
+            rows = entries(commits, self.repo.tracked, self.scope, self.author is None and self.year is None)
+            order = {"changes": lambda r: r.changes, "added": lambda r: r.added, "removed": lambda r: r.removed,
+                     "last change": lambda r: r.last.timestamp() if r.last else 0}[sort]
+            label, search = "item", lambda r: r.name
+            maker = lambda r: file_table(r, inner, sort)
+        else:
+            rows = commits
+            order = {"date": lambda c: c.when.timestamp(), "added": lambda c: c.added,
+                     "removed": lambda c: c.removed}[sort]
+            label, search = "commit", lambda c: f"{c.sha} {c.author} {c.subject}"
+            maker = lambda r: commit_table(r, inner, sort)
+        rows = sorted(rows, key=order, reverse=True)
+        header, draw = maker(rows)
+        if self.query:
+            rows = [r for r in rows if plain(self.query) in plain(search(r))]
+        return rows, header, draw, plural(len(rows), label)
+
+    def listing(self, size, height):
+        key = (self.view, size, self.scope, self.author, self.year, self.query, self.sorts[self.view], self.loading())
+        if self.cache.get("key") != key:
+            self.cache = {"key": key, "table": self.table(size - 4)}
+        self.items, header, draw, count = self.cache["table"]
+        self.length, self.page = len(self.items), max(1, height - 3)
+        self.cursor = max(0, min(self.cursor, self.length - 1))
+        self.offset = max(0, min(max(self.offset, self.cursor - self.page + 1), self.cursor, max(0, self.length - 1)))
+        lines = [header]
+        for i, item in enumerate(self.items[self.offset:self.offset + self.page], self.offset):
+            lines.append(picked(draw(item)) if i == self.cursor else draw(item))
+        if not self.items:
+            lines.append(paint("Nothing matches your search" if self.query else "Nothing here for this selection", MUTED))
+        lines += [""] * (height - 2 - len(lines))
+        place = f"{self.cursor + 1} of {count}" if self.items else ""
+        return panel(VIEWS[self.view], lines, size, place)
+
+    def draw(self):
+        screen = shutil.get_terminal_size()
+        cols, rows = screen.columns, screen.lines
+        self.clicks = []
+        if cols < 78 or rows < 16:
+            self.items, self.length = [], 0
+            return [f"Please make this window larger ({cols}×{rows}, needs 78×16)"[:cols]] + [""] * (rows - 1)
+        size = min(cols - 2, 124)
+        margin = (cols - size) // 2
+
+        tabs, x = "", margin
+        for i, name in enumerate(VIEWS):
+            label = f" {i + 1} {name} "
+            tabs += badge(label) if i == self.view else paint(label, MUTED)
+            self.clicks.append((0, x, x + len(label), str(i + 1)))
+            x += len(label)
+        when = f"‹  {self.year or 'All time'}  ›"
+        x = margin + size - len(when)
+        self.clicks += [(0, x, x + 3, "left"), (0, x + len(when) - 3, x + len(when), "right")]
+        top = pad(tabs, size - len(when)) + paint(when, TEXT, True)
+
+        trail = " / ".join([self.repo.name, *filter(None, self.scope.split("/"))])
+        state = notes = ""
+        if self.loading():
+            state = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 10) % 10] + " counting lines"
+        if self.author:
+            notes += paint("  by ", MUTED) + paint(clip(self.author, 24), "#ffb066", True)
+        if self.query or self.typing:
+            notes += paint("  search ", MUTED) + paint(clip(self.query, 12, True), TEXT, True) + ("▏" if self.typing else "")
+        trail = paint(clip(trail, size - width(notes) - len(state) - 1, True), TEXT) + notes
+        head = [top, pad(trail, size - len(state)) + paint(state, MUTED), paint("─" * size, LINE)]
+
+        height = rows - 5
+        if self.help:
+            left = size // 2
+            sides = [[name, [paint(pad(key, 13), "#ffb066", True) + paint(what, TEXT) for key, what in keys], ""]
+                     for name, keys in HELP.items()]
+            sides[1][2] = "any key to close"
+            body = beside(*sides, left, size - left - 1) + ["", paint("  " + MOUSE, MUTED)]
+        elif self.view == 0:
+            lines = self.overview(size)
+            self.length, self.page = len(lines), height
+            self.offset = max(0, min(self.offset, self.length - height))
+            body = lines[self.offset:self.offset + height]
+        else:
+            body = self.listing(size, height)
+        body = body[:height] + [""] * (height - len(body))
+
+        if self.typing:
+            keys = [("type", "to search"), ("Enter", "keep"), ("Esc", "clear")]
+        elif self.view == 0:
+            keys = [("↑↓", "scroll"), ("←→", "year"), ("Tab", "next view")]
+        else:
+            opens = {1: "focus", 2: "open", 3: "show diff"}[self.view]
+            keys = [("↑↓", "move"), ("Enter", opens), ("s", "sort"), ("/", "search"), ("←→", "year")]
+        if not self.typing:
+            keys += [("Esc", "back")] * bool(self.history) + [("?", "help"), ("q", "quit")]
+        while sum(len(k) + len(v) + 4 for k, v in keys) > size - 4 and len(keys) > 3:
+            keys.pop(-3)  # narrow window: help and quit always stay
+        foot = "   ".join(paint(k, TEXT, True) + " " + paint(v, MUTED) for k, v in keys)
+        if self.view == 0 and not self.help and self.length > height:
+            done = f"{100 * self.offset // (self.length - height)}%"
+            foot = pad(foot, size - len(done)) + paint(done, MUTED)
+        return [" " * margin + line for line in [*head, *body, paint("─" * size, LINE), foot]]
+
+    # Input ----------------------------------------------------------------
+
+    def move(self, step):
+        if self.view == 0:
+            self.offset = max(0, min(self.offset + step, self.length - self.page))
+        else:
+            self.cursor = max(0, min(self.cursor + step, self.length - 1))
+
+    def enter(self, term):
+        if self.view == 0 or not self.items:
+            return
+        item = self.items[self.cursor]
+        if self.view == 1:
+            self.go(author=item.name, view=0)
+        elif self.view == 2:
+            self.go(scope=item.path, view=2 if item.folder else 0)
+        else:
+            term.outside(["git", "-C", self.repo.root, "show", "--stat", "--patch", item.sha])
+
+    def shift_year(self, step):
+        """Step through the years that have commits in this selection, then all time."""
+        years = {c.when.year for c in self.repo.select(self.scope, self.author)} | ({self.year} - {None})
+        choices = [*sorted(years), None]
+        i = max(0, min(choices.index(self.year) + step, len(choices) - 1))
+        if choices[i] != self.year:
+            self.year, self.cursor, self.offset = choices[i], 0, self.offset if self.view == 0 else 0
+
+    def mouse(self, token, term):
+        button, x, y = (int(n) for n in token[3:-1].split(";"))
+        if button in (64, 65):
+            self.move((-3 if self.view == 0 else -1) * (1 if button == 64 else -1))
+        elif button == 0 and token.endswith("M"):
+            if self.help:
+                self.help = False
+                return
+            for row, left, right, key in self.clicks:
+                if y - 1 == row and left <= x - 1 < right:
+                    return self.press(key, term)
+            i = self.offset + y - 6  # tabs, path, rule, panel border, header
+            if self.view and self.offset <= i < min(self.length, self.offset + self.page):
+                if i == self.cursor:
+                    self.enter(term)
+                self.cursor = i if self.items and i < len(self.items) else self.cursor
+
+    def press(self, token, term):
+        """Handle one key. Returns False to quit."""
+        if token.startswith("\x1b[<"):
+            self.mouse(token, term)
+            return True
+        key = KEYS.get(token, token)
+        if self.typing:
+            if token == "\x03":
+                return False
+            if key == "enter":
+                self.typing = False
+            elif key == "esc":
+                self.typing, self.query = False, ""
+            elif key == "backspace":
+                self.query = self.query[:-1]
+            elif token in ("\x1b[A", "\x1bOA", "\x1b[B", "\x1bOB"):
+                self.move(-1 if key == "up" else 1)
+            elif token.isprintable():
+                self.query += token
+                self.cursor = self.offset = 0
+            return True
+        if key == "quit":
+            return False
+        if self.help:
+            self.help = False
+            return True
+        steps = {"up": -1, "down": 1, "pageup": -self.page, "pagedown": self.page, "home": -10 ** 9, "end": 10 ** 9}
+        if key in steps:
+            self.move(steps[key])
+        elif key in ("left", "right"):
+            self.shift_year(-1 if key == "left" else 1)
+        elif key in ("1", "2", "3", "4", "tab", "backtab"):
+            step = {"tab": 1, "backtab": -1}.get(key)
+            view = (self.view + step) % 4 if step else int(key) - 1
+            if view != self.view:
+                self.view, self.cursor, self.offset, self.query = view, 0, 0, ""
+        elif key == "enter":
+            self.enter(term)
+        elif key == "esc":
+            if self.query:
+                self.query = ""
+            else:
+                self.back()
+        elif key == "backspace" and self.scope:
+            self.go(scope=self.scope.rpartition("/")[0], view=2)
+        elif key == "s" and self.view:
+            self.sorts[self.view] = (self.sorts[self.view] + 1) % len(SORTS[self.view])
+            self.cursor = self.offset = 0
+        elif key == "/":
+            if self.view == 0:
+                self.view, self.cursor, self.offset = 2, 0, 0
+            self.typing, self.query = True, ""
+        elif key == "?":
+            self.help = True
+        return True
+
+
+def badge(text):
+    if not DEPTH:
+        return f"\033[7m{text}\033[0m"
+    return paint(text, "#181818", True).replace("\033[1;", "\033[1;" + background(BAR) + ";", 1)
+
+
+def background(colour):
+    code = paint(" ", colour)[2:].split("m", 1)[0]
+    return "4" + code[1:]
+
+
+def picked(line):
+    """Highlight a row, restoring the background after every colour reset."""
+    start = f"\033[{background(PICK)}m" if DEPTH else "\033[7m"
+    if DEPTH:  # drop the empty part of a bar, which would cover the highlight
+        track = paint("▆", TRACK).split("▆")[0]
+        line = re.sub(re.escape(track) + "(▆+)", lambda m: " " * len(m[1]), line)
+    return start + line.replace("\033[0m", "\033[0m" + start) + "\033[0m"
+
+
+class Terminal:
+    """Raw keyboard input on a separate screen, always restored on exit."""
+
+    ENTER = "\033[?1049h\033[?25l\033[?1000h\033[?1006h\033[2J"
+    LEAVE = "\033[?1006l\033[?1000l\033[?25h\033[?1049l"
+
+    def __enter__(self):
+        self.fd = sys.stdin.fileno()
+        self.saved = termios.tcgetattr(self.fd)
+        self.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop()
+
+    def start(self):
+        tty.setraw(self.fd)
+        self.write(self.ENTER)
+
+    def stop(self):
+        self.write("\033[0m" + self.LEAVE)
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved)
+
+    @staticmethod
+    def write(text):
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    def show(self, lines):
+        self.write("\033[?2026h\033[H" + "\r\n".join(line + "\033[0m\033[K" for line in lines) + "\033[?2026l")
+
+    def keys(self, timeout):
+        if not select.select([self.fd], [], [], timeout)[0]:
+            return []
+        data = os.read(self.fd, 4096)
+        if not data:
+            raise EOFError
+        return TOKEN.findall(data.decode("utf-8", "ignore"))
+
+    def outside(self, cmd):
+        """Run a command on the normal screen, for example a diff in the user's pager."""
+        self.stop()
+        began = time.time()
+        subprocess.run(cmd)
+        if time.time() - began < 0.5:  # the pager closed at once because everything fitted
+            input("\nPress Enter to go back ")
+        self.start()
+
+
+def explore(repo, scope):
+    app = App(repo, scope)
+    shown = None
+    with Terminal() as term:
+        while True:
+            lines = app.draw()
+            if lines != shown:
+                term.show(lines)
+                shown = lines
+            busy = app.view == 0 and app.grow() < 1
+            try:
+                for token in term.keys(0.03 if busy else 0.1 if app.loading() else 0.25):
+                    if app.press(token, term) is False:
+                        return
+                    app.draw()  # keep rows and cursor in step when keys arrive quickly
+                    shown = None
+            except EOFError:
+                return
+
+
+# ── Main ─────────────────────────────────────────────────────────────────────
+
+def main():
+    global DEPTH
+    parser = argparse.ArgumentParser(description=__doc__ + "\n" + key_list(), formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     usage=argparse.SUPPRESS, add_help=False)
+    parser.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
+    parser.add_argument("path", nargs="?", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--still", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--color", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    for tool in ("git", "git-fame"):
+        if not shutil.which(tool):
+            sys.exit(f"fameboard: missing dependency: {tool}")
+
+    live = sys.stdout.isatty()
+    if args.color or (live and not os.environ.get("NO_COLOR")):
+        true = os.environ.get("COLORTERM") in ("truecolor", "24bit") or "kitty" in os.environ.get("TERM", "")
+        DEPTH = 24 if true or args.color else 8
+
+    try:
+        if live:
+            sys.stderr.write("  Reading history…")
+            sys.stderr.flush()
+        repo, scope = locate(args.path)
+    except RuntimeError as error:
+        sys.exit(f"{chr(13) + chr(27) + '[K' if live else ''}fameboard: {error}")
+    if live:
+        sys.stderr.write("\r\033[K")
+    if not repo.commits:
+        sys.exit("fameboard: no commits yet")
+
+    if live and sys.stdin.isatty() and not args.still and not args.color:
+        explore(repo, scope)
+        for child in list(RUNNING):
+            child.kill()
+        return
+    screen = shutil.get_terminal_size((126, 50))
+    if live and screen.columns < 78:
+        sys.exit(f"fameboard: needs a terminal at least 78 columns wide (this one is {screen.columns})")
+    repo.fame(scope).result()
+    repo.cloc.result()
+    board = Overview(repo, max(76, min(screen.columns - 2, 124)), scope)
+    print("\n".join(" " + line for line in board.hero() + board.rest()) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

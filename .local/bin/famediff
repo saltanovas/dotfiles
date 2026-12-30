@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+
+# Show lines added, removed and still surviving per author.
+#
+# Usage: famediff [folder]   (for example: . or "$PWD" or ~/other/repo)
+# Set NO_COLOR=1 to disable colours.
+#
+# Dependencies: git, git-fame, jq, awk.
+
+for dependency in git git-fame jq awk; do
+    if ! command -v "$dependency" >/dev/null 2>&1; then
+        printf 'famediff: missing dependency: %s\n' "$dependency" >&2
+        exit 1
+    fi
+done
+
+color=0
+folder="" # inside the repository, with a trailing slash; empty for all of it
+
+if [ -d "$1" ]; then
+    root=$(git -C "$1" rev-parse --show-toplevel) || exit
+    folder=$(git -C "$1" rev-parse --show-prefix)
+else # not found from here: try it from the repository root
+    root=$(git rev-parse --show-toplevel) || exit
+    folder=${1:+${1%/}/}
+fi
+
+if [ -z "$(git -C "$root" ls-files -- "${folder:-.}" 2>/dev/null | head -1)" ]; then
+    printf "famediff: no tracked files in '%s'\n" "${1:-$root}" >&2
+    exit 1
+fi
+[ -t 1 ] && [ -z "$NO_COLOR" ] && color=1
+{
+    git -C "$root" log --no-merges -M --numstat --format='@%aN' -- "${folder:-.}" |
+        awk -F'\t' '/^@/{a=substr($0,2);next} NF>=3{i[a]+=$1;d[a]+=$2}
+                END{for(a in i)printf "%s\t%d\t%d\t0\n",a,i[a],d[a]}'
+    git fame -s --log=ERROR --format=json ${folder:+--incl="^$folder"} "$root" |
+        jq -r '.data[] | [.[0],0,0,.[1]] | @tsv'
+} | jq -Rrs --argjson color "$color" --arg title "${root##*/}${folder:+/${folder%/}}" '
+  def c($code): if $color == 1 then "\u001b[\($code)m\(.)\u001b[0m" else . end;
+  def rep($s; $n): [range($n) | $s] | join("");
+  def num: tostring | [while(length > 0; .[:-3]) | .[-3:]] | reverse | join(",");
+  def padl($w): rep(" "; $w - length) + .;
+  def padr($w): . + rep(" "; $w - length);
+  def pct: if .a > 0 then (100 * .s / .a | round) else null end;
+  def shade: if . >= 70 then "32" elif . >= 40 then "33" else "31" end;
+  def kept: pct as $p | if $p == null then "-" | c("2") else
+      ([10, ($p / 10 | round)] | min) as $n
+      | (rep("█"; $n) | c($p | shade)) + (rep("░"; 10 - $n) | c("2"))
+        + ("\($p)%" | padl(5) | c($p | shade)) end;
+  [split("\n")[] | select(. != "") | split("\t")
+    | {name: .[0], a: (.[1]|tonumber), d: (.[2]|tonumber), s: (.[3]|tonumber)}]
+  | group_by(.name)
+  | map({name: .[0].name, a: (map(.a)|add), d: (map(.d)|add), s: (map(.s)|add)})
+  | map(select(.a + .d + .s > 0)) | sort_by(-.a) as $rows
+  | {name: "Total", a: ($rows|map(.a)|add // 0), d: ($rows|map(.d)|add // 0), s: ($rows|map(.s)|add // 0)} as $t
+  | ([$rows[].name, "Author"] | map(length) | max) as $w
+  | def line($st): "  " + (.name | padr($w) | c($st))
+      + ("+" + (.a|num) | padl(12) | c("32")) + ("-" + (.d|num) | padl(12) | c("31"))
+      + (.s | num | padl(12) | c("36")) + "   " + kept;
+    ("  " + rep("─"; $w + 54) | c("2")) as $rule
+  | "", ("  " + $title | c("1")), "",
+    ("  " + ("Author"|padr($w)) + ("Added"|padl(12)) + ("Removed"|padl(12)) + ("Surviving"|padl(12)) + "   Kept" | c("2")),
+    $rule, ($rows[] | line("1")),
+    (if ($rows|length) > 1 then $rule, ($t | line("2")) else empty end), ""'
