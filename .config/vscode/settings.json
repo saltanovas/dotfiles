@@ -179,7 +179,7 @@
 
     // ── Terminal ──
     "terminal.integrated.fontFamily": "JetBrainsMono Nerd Font",
-    "terminal.integrated.fontSize": 12,
+    "terminal.integrated.fontSize": 13,
 
     // ── Application updates and workspace trust ──
     "update.mode": "start",
