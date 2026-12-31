@@ -10,7 +10,7 @@
     ],
 
     // ── Window and Explorer ──
-    "window.zoomLevel": 0,
+    "window.zoomLevel": 0.2,
     "window.commandCenter": true,
     "debug.toolBarLocation": "commandCenter",
     "workbench.startupEditor": "newUntitledFile",
