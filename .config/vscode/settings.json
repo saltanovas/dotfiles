@@ -183,6 +183,7 @@
 
     // ── Application updates and workspace trust ──
     "update.mode": "start",
+    "extensions.ignoreRecommendations": true,
     "security.workspace.trust.enabled": false,
 
     // ── Copilot and chat ──
